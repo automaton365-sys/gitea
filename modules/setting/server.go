@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -181,6 +182,42 @@ func MakeAbsoluteAssetURL(appURL, staticURLPrefix string) string {
 	return strings.TrimSuffix(staticURLPrefix, "/")
 }
 
+
+func findHTTPSCertificateFile(pattern, fieldName string) string {
+	if pattern == "" {
+		return ""
+	}
+	if !filepath.IsAbs(pattern) {
+		pattern = filepath.Join(CustomPath, pattern)
+	}
+
+	if !strings.ContainsAny(pattern, "*?[") {
+		return pattern
+	}
+
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		log.Fatal("%s %q is not a valid glob pattern: %v", fieldName, pattern, err)
+	}
+	if len(matches) == 0 {
+		log.Fatal("%s %q does not match any files", fieldName, pattern)
+	}
+
+	slices.Sort(matches)
+	for _, match := range matches {
+		st, err := os.Stat(match)
+		if err == nil && st.Mode().IsRegular() {
+			if len(matches) > 1 {
+				log.Warn("%s %q matched multiple files, using %q", fieldName, pattern, match)
+			}
+			return match
+		}
+	}
+
+	log.Fatal("%s %q did not match any regular files", fieldName, pattern)
+	return ""
+}
+
 func loadServerFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("server")
 	AppName = rootCfg.Section("").Key("APP_NAME").MustString("Gitea: Git with a cup of tea")
@@ -236,14 +273,8 @@ func loadServerFrom(rootCfg ConfigProvider) {
 				AcmeEmail = sec.Key("LETSENCRYPT_EMAIL").MustString("")
 			}
 		} else {
-			CertFile = sec.Key("CERT_FILE").String()
-			KeyFile = sec.Key("KEY_FILE").String()
-			if len(CertFile) > 0 && !filepath.IsAbs(CertFile) {
-				CertFile = filepath.Join(CustomPath, CertFile)
-			}
-			if len(KeyFile) > 0 && !filepath.IsAbs(KeyFile) {
-				KeyFile = filepath.Join(CustomPath, KeyFile)
-			}
+			CertFile = findHTTPSCertificateFile(sec.Key("CERT_FILE").String(), "[server].CERT_FILE")
+			KeyFile = findHTTPSCertificateFile(sec.Key("KEY_FILE").String(), "[server].KEY_FILE")
 		}
 		SSLMinimumVersion = sec.Key("SSL_MIN_VERSION").MustString("")
 		SSLMaximumVersion = sec.Key("SSL_MAX_VERSION").MustString("")
